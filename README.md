@@ -49,6 +49,27 @@ Clean Architecture organizes code into concentric layers. **Source code dependen
 
 ---
 
+## Request Flow
+
+```text
+Request ({ title, priority })
+  │
+  ▼
+Controller (task-controller.js)
+  │  calls use case
+  ▼
+Use Case (create-task.js)
+  │  validates & creates entity via Domain (task.js)
+  │  persists via injected Port (taskRepo.save)
+  ▼
+Presenter (task-presenter.js)
+  │  maps Result (ok / err) -> { status, body }
+  ▼
+Response ({ status: 201, body: { ok: true, data: ... } })
+```
+
+---
+
 ## Project Structure
 
 ```text
