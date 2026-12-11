@@ -1,0 +1,160 @@
+# Clean Architecture in Functional JavaScript (No Classes)
+
+A practical, zero-dependency JavaScript guide to **Clean Architecture** implemented strictly with **Functional Programming (FP)** — **no `class`, no `this`, no `new`**.
+
+If you have seen Clean Architecture taught with OOP classes, interfaces, and inheritance, this repository shows how every single concept translates cleanly into **pure functions, immutable data, closures, and higher-order functions**.
+
+---
+
+## Class-Based vs. Functional Clean Architecture
+
+| Clean Architecture Concept | Class-Based (OOP) | Functional (This Repo) |
+| :--- | :--- | :--- |
+| **Entity** | `class Task { constructor() {} complete() {} }` | Immutable frozen object + pure functions (`createTask`, `completeTask`) |
+| **Use Case** | `class CreateTaskUseCase { constructor(repo) {} execute() {} }` | Higher-order function (`makeCreateTask({ taskRepo }) => async (input) => ...`) |
+| **Dependency Injection** | Constructor injection (`new UseCase(new Repo())`) | Closure / partial application (`makeCreateTask({ taskRepo })`) |
+| **Port / Interface** | `interface TaskRepository { save(task) }` | Expected object of functions (`{ save, findById, findAll }`) |
+| **Repository Implementation** | `class InMemoryTaskRepo implements TaskRepository` | Factory function returning frozen methods over closure state (`createInMemoryTaskRepo()`) |
+| **Error Handling** | `throw new DomainError(...)` + `try/catch` | Explicit `Result` values (`ok(value)` / `err(error)`) |
+
+---
+
+## The Dependency Rule
+
+Clean Architecture organizes code into concentric layers. **Source code dependencies must only point inward**:
+
+```text
++-------------------------------------------------------------------+
+| Infrastructure (src/infrastructure/, src/main.js)                 |
+|  - Repositories (In-Memory, JSON File), Clock, UUID, Wiring       |
+|  +-------------------------------------------------------------+  |
+|  | Interface Adapters (src/adapters/)                          |  |
+|  |  - Controllers (adapt input) & Presenters (format output)   |  |
+|  |  +-------------------------------------------------------+  |  |
+|  |  | Application / Use Cases (src/application/)            |  |  |
+|  |  |  - Orchestrates domain rules & repository ports       |  |  |
+|  |  |  +-------------------------------------------------+  |  |  |
+|  |  |  | Domain / Entities (src/domain/)                 |  |  |  |
+|  |  |  |  - Pure business rules & immutable data         |  |  |  |
+|  |  |  +-------------------------------------------------+  |  |  |
+|  |  +-------------------------------------------------------+  |  |
+|  +-------------------------------------------------------------+  |
++-------------------------------------------------------------------+
+```
+
+- **Domain** knows nothing about Use Cases, Controllers, Databases, or HTTP.
+- **Use Cases** know about Domain entities and *port signatures* (e.g., `taskRepo.save`), never about *how* data is stored.
+- **Adapters** translate between external formats (requests/responses) and internal Use Cases.
+- **Infrastructure** provides concrete implementations (e.g., `createInMemoryTaskRepo` or `createFileTaskRepo`) and wires everything together in `src/main.js`.
+
+---
+
+## Project Structure
+
+```text
+clean-architectures-func/
+├── package.json
+├── README.md
+├── src/
+│   ├── domain/
+│   │   ├── result.js            # Functional ok() / err() Result helpers
+│   │   └── task.js              # Pure Task entity factory & state transitions
+│   ├── application/
+│   │   └── use-cases/
+│   │       ├── create-task.js   # makeCreateTask({ taskRepo, idGenerator, clock })
+│   │       ├── complete-task.js # makeCompleteTask({ taskRepo, clock })
+│   │       └── list-tasks.js    # makeListTasks({ taskRepo })
+│   ├── adapters/
+│   │   ├── controllers/
+│   │   │   └── task-controller.js
+│   │   └── presenters/
+│   │       └── task-presenter.js
+│   ├── infrastructure/
+│   │   ├── repositories/
+│   │   │   ├── in-memory-task-repo.js
+│   │   │   └── file-task-repo.js
+│   │   └── utils/
+│   │       ├── clock.js
+│   │       └── id-generator.js
+│   └── main.js                  # Composition Root (wires dependencies)
+└── tests/
+    ├── domain/task.test.js
+    ├── application/use-cases.test.js
+    └── adapters/task-controller.test.js
+```
+
+---
+
+## Layer-by-Layer Walkthrough
+
+### 1. Domain Layer (`src/domain/`)
+
+Entities are **plain immutable objects** (`Object.freeze`) created and transformed by **pure functions**. Instead of throwing exceptions for expected validation errors, functions return a `Result` (`{ ok: true, value }` or `{ ok: false, error }`):
+
+```js
+// src/domain/task.js
+export const completeTask = (task, now) => {
+  if (task.completed) {
+    return err({ code: 'ALREADY_COMPLETED', message: 'Task is already completed.' });
+  }
+
+  return ok(
+    Object.freeze({
+      ...task,
+      completed: true,
+      updatedAt: now,
+    })
+  );
+};
+```
+
+Because `completeTask` is pure, testing it requires **zero mocks** — just pass data in and assert on the returned value.
+
+### 2. Application Layer (`src/application/use-cases/`)
+
+Use cases coordinate domain logic and side effects (like persistence). Instead of a class with a constructor, each use case is a **higher-order function** that receives its dependencies and returns the executable function:
+
+```js
+// src/application/use-cases/create-task.js
+export const makeCreateTask = ({ taskRepo, idGenerator, clock }) =>
+  async ({ title, priority }) => {
+    const taskResult = createTask({
+      id: idGenerator(),
+      title,
+      priority,
+      now: clock(),
+    });
+
+    if (!taskResult.ok) return taskResult;
+
+    await taskRepo.save(taskResult.value);
+    return taskResult;
+  };
+```
+
+### 3. Interface Adapters (`src/adapters/`)
+
+- **Controllers** (`task-controller.js`) accept raw request objects, call the appropriate use case, and pass the result to a presenter.
+- **Presenters** (`task-presenter.js`) map domain entities to DTOs (`toTaskDTO`) and map domain error codes (`INVALID_TITLE`, `TASK_NOT_FOUND`, `ALREADY_COMPLETED`) to status codes (`400`, `404`, `409`).
+
+### 4. Infrastructure & Composition Root (`src/infrastructure/`, `src/main.js`)
+
+Repositories use **closures** to encapsulate state (e.g., a `Map` in `createInMemoryTaskRepo` or a JSON file in `createFileTaskRepo`) and return an object of functions matching the port expected by the use cases.
+
+In `src/main.js`, everything is composed in one place. You can swap `createInMemoryTaskRepo()` for `createFileTaskRepo('./tasks.json')` without changing a single line in `domain/`, `application/`, or `adapters/`.
+
+---
+
+## Running the Project
+
+Requires **Node.js 20+** (uses native ES Modules and `node --test`, zero `npm install` needed).
+
+Run the demo walkthrough:
+```bash
+npm start
+```
+
+Run the test suite:
+```bash
+npm test
+```
