@@ -52,6 +52,9 @@ Clean Architecture organizes code into concentric layers. **Source code dependen
 ## Request Flow
 
 ```text
+Startup (src/main.js - Composition Root)
+  wires Infrastructure (in-memory-task-repo.js) ──► Use Cases ──► Controller
+
 Request ({ title, priority })
   │
   ▼
@@ -60,7 +63,7 @@ Controller (task-controller.js)
   ▼
 Use Case (create-task.js)
   │  validates & creates entity via Domain (task.js)
-  │  persists via injected Port (taskRepo.save)
+  │  persists via injected Port ──► Infrastructure (in-memory-task-repo.js)
   ▼
 Presenter (task-presenter.js)
   │  maps Result (ok / err) -> { status, body }
