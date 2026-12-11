@@ -110,6 +110,17 @@ export const completeTask = (task, now) => {
 
 Because `completeTask` is pure, testing it requires **zero mocks** — just pass data in and assert on the returned value.
 
+**Why plain immutable objects (`Object.freeze`)?**
+- **No accidental mutation:** Once created, an entity cannot be silently modified elsewhere in the codebase (`task.completed = true` has no effect).
+- **Predictable state transitions:** Every change (like `completeTask` or `renameTask`) returns a *new* object, so the original state is preserved and easy to trace or debug.
+- **No `this` binding bugs:** Plain objects + pure functions don't depend on `this`, making them safe to destructure, pass around, or serialize to JSON directly.
+
+**Why return `Result` (`{ ok, value / error }`) instead of `throw`?**
+- **Errors are values, not surprises:** A function's return value explicitly tells the caller it can fail, so you don't have to guess which functions might `throw`.
+- **No hidden control-flow jumps:** `throw` acts like a `goto` that jumps up the call stack; returning `Result` keeps execution linear and easy to trace.
+- **Purity & composability:** Pure functions always return a value for every input. Returning `Result` lets you chain or map results cleanly (`mapResult`, `flatMapResult`) without `try/catch` blocks everywhere.
+- **Clean separation:** Business/validation failures (`INVALID_TITLE`, `ALREADY_COMPLETED`) are expected outcomes, not crashes — reserving `throw` only for truly unexpected runtime/infrastructure failures (like disk or network errors).
+
 ### 2. Application Layer (`src/application/use-cases/`)
 
 Use cases coordinate domain logic and side effects (like persistence). Instead of a class with a constructor, each use case is a **higher-order function** that receives its dependencies and returns the executable function:
