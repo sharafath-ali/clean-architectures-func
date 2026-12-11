@@ -1,4 +1,4 @@
-# Clean Architecture in Functional JavaScript 
+# Clean Architecture in Functional JavaScript
 
 A practical, zero-dependency JavaScript guide to **Clean Architecture** implemented strictly with **Functional Programming (FP)** — **no `class`, no `this`, no `new`**.
 
@@ -8,14 +8,14 @@ If you have seen Clean Architecture taught with OOP classes, interfaces, and inh
 
 ## Class-Based vs. Functional Clean Architecture
 
-| Clean Architecture Concept | Class-Based (OOP) | Functional (This Repo) |
-| :--- | :--- | :--- |
-| **Entity** | `class Task { constructor() {} complete() {} }` | Immutable frozen object + pure functions (`createTask`, `completeTask`) |
-| **Use Case** | `class CreateTaskUseCase { constructor(repo) {} execute() {} }` | Higher-order function (`makeCreateTask({ taskRepo }) => async (input) => ...`) |
-| **Dependency Injection** | Constructor injection (`new UseCase(new Repo())`) | Closure / partial application (`makeCreateTask({ taskRepo })`) |
-| **Port / Interface** | `interface TaskRepository { save(task) }` | Expected object of functions (`{ save, findById, findAll }`) |
-| **Repository Implementation** | `class InMemoryTaskRepo implements TaskRepository` | Factory function returning frozen methods over closure state (`createInMemoryTaskRepo()`) |
-| **Error Handling** | `throw new DomainError(...)` + `try/catch` | Explicit `Result` values (`ok(value)` / `err(error)`) |
+| Clean Architecture Concept    | Class-Based (OOP)                                               | Functional (This Repo)                                                                    |
+| :---------------------------- | :-------------------------------------------------------------- | :---------------------------------------------------------------------------------------- |
+| **Entity**                    | `class Task { constructor() {} complete() {} }`                 | Immutable frozen object + pure functions (`createTask`, `completeTask`)                   |
+| **Use Case**                  | `class CreateTaskUseCase { constructor(repo) {} execute() {} }` | Higher-order function (`makeCreateTask({ taskRepo }) => async (input) => ...`)            |
+| **Dependency Injection**      | Constructor injection (`new UseCase(new Repo())`)               | Closure / partial application (`makeCreateTask({ taskRepo })`)                            |
+| **Port / Interface**          | `interface TaskRepository { save(task) }`                       | Expected object of functions (`{ save, findById, findAll }`)                              |
+| **Repository Implementation** | `class InMemoryTaskRepo implements TaskRepository`              | Factory function returning frozen methods over closure state (`createInMemoryTaskRepo()`) |
+| **Error Handling**            | `throw new DomainError(...)` + `try/catch`                      | Explicit `Result` values (`ok(value)` / `err(error)`)                                     |
 
 ---
 
@@ -43,7 +43,7 @@ Clean Architecture organizes code into concentric layers. **Source code dependen
 ```
 
 - **Domain** knows nothing about Use Cases, Controllers, Databases, or HTTP.
-- **Use Cases** know about Domain entities and *port signatures* (e.g., `taskRepo.save`), never about *how* data is stored.
+- **Use Cases** know about Domain entities and _port signatures_ (e.g., `taskRepo.save`), never about _how_ data is stored.
 - **Adapters** translate between external formats (requests/responses) and internal Use Cases.
 - **Infrastructure** provides concrete implementations (e.g., `createInMemoryTaskRepo` or `createFileTaskRepo`) and wires everything together in `src/main.js`.
 
@@ -95,7 +95,10 @@ Entities are **plain immutable objects** (`Object.freeze`) created and transform
 // src/domain/task.js
 export const completeTask = (task, now) => {
   if (task.completed) {
-    return err({ code: 'ALREADY_COMPLETED', message: 'Task is already completed.' });
+    return err({
+      code: "ALREADY_COMPLETED",
+      message: "Task is already completed.",
+    });
   }
 
   return ok(
@@ -103,7 +106,7 @@ export const completeTask = (task, now) => {
       ...task,
       completed: true,
       updatedAt: now,
-    })
+    }),
   );
 };
 ```
@@ -111,11 +114,13 @@ export const completeTask = (task, now) => {
 Because `completeTask` is pure, testing it requires **zero mocks** — just pass data in and assert on the returned value.
 
 **Why plain immutable objects (`Object.freeze`)?**
+
 - **No accidental mutation:** Once created, an entity cannot be silently modified elsewhere in the codebase (`task.completed = true` has no effect).
-- **Predictable state transitions:** Every change (like `completeTask` or `renameTask`) returns a *new* object, so the original state is preserved and easy to trace or debug.
+- **Predictable state transitions:** Every change (like `completeTask` or `renameTask`) returns a _new_ object, so the original state is preserved and easy to trace or debug.
 - **No `this` binding bugs:** Plain objects + pure functions don't depend on `this`, making them safe to destructure, pass around, or serialize to JSON directly.
 
 **Why return `Result` (`{ ok, value / error }`) instead of `throw`?**
+
 - **Errors are values, not surprises:** A function's return value explicitly tells the caller it can fail, so you don't have to guess which functions might `throw`.
 - **No hidden control-flow jumps:** `throw` acts like a `goto` that jumps up the call stack; returning `Result` keeps execution linear and easy to trace.
 - **Purity & composability:** Pure functions always return a value for every input. Returning `Result` lets you chain or map results cleanly (`mapResult`, `flatMapResult`) without `try/catch` blocks everywhere.
@@ -127,7 +132,8 @@ Use cases coordinate domain logic and side effects (like persistence). Instead o
 
 ```js
 // src/application/use-cases/create-task.js
-export const makeCreateTask = ({ taskRepo, idGenerator, clock }) =>
+export const makeCreateTask =
+  ({ taskRepo, idGenerator, clock }) =>
   async ({ title, priority }) => {
     const taskResult = createTask({
       id: idGenerator(),
@@ -148,11 +154,72 @@ export const makeCreateTask = ({ taskRepo, idGenerator, clock }) =>
 - **Controllers** (`task-controller.js`) accept raw request objects, call the appropriate use case, and pass the result to a presenter.
 - **Presenters** (`task-presenter.js`) map domain entities to DTOs (`toTaskDTO`) and map domain error codes (`INVALID_TITLE`, `TASK_NOT_FOUND`, `ALREADY_COMPLETED`) to status codes (`400`, `404`, `409`).
 
+```js
+// src/adapters/controllers/task-controller.js
+export const makeTaskController = ({
+  createTask,
+  completeTask,
+  listTasks,
+}) => ({
+  create: async (request = {}) => {
+    const result = await createTask({
+      title: request.title,
+      priority: request.priority,
+    });
+    return presentResult(result, { successStatus: 201, mapValue: toTaskDTO });
+  },
+});
+
+// src/adapters/presenters/task-presenter.js
+export const presentResult = (
+  result,
+  { successStatus = 200, mapValue = (v) => v } = {},
+) => {
+  if (result.ok) {
+    return {
+      status: successStatus,
+      body: { ok: true, data: mapValue(result.value) },
+    };
+  }
+  return {
+    status: ERROR_STATUS_MAP[result.error.code] ?? 500,
+    body: { ok: false, error: result.error },
+  };
+};
+```
+
 ### 4. Infrastructure & Composition Root (`src/infrastructure/`, `src/main.js`)
 
 Repositories use **closures** to encapsulate state (e.g., a `Map` in `createInMemoryTaskRepo` or a JSON file in `createFileTaskRepo`) and return an object of functions matching the port expected by the use cases.
 
-In `src/main.js`, everything is composed in one place. You can swap `createInMemoryTaskRepo()` for `createFileTaskRepo('./tasks.json')` without changing a single line in `domain/`, `application/`, or `adapters/`.
+```js
+// src/infrastructure/repositories/in-memory-task-repo.js
+export const createInMemoryTaskRepo = (initialTasks = []) => {
+  const store = new Map(initialTasks.map((task) => [task.id, task]));
+
+  return Object.freeze({
+    save: async (task) => {
+      store.set(task.id, task);
+      return task;
+    },
+    findById: async (id) => store.get(id) ?? null,
+    findAll: async () => Array.from(store.values()),
+  });
+};
+```
+
+In `src/main.js`, everything is composed in one place. You can swap `createInMemoryTaskRepo()` for `createFileTaskRepo('./tasks.json')` without changing a single line in `domain/`, `application/`, or `adapters/`:
+
+```js
+// src/main.js
+const taskRepo = createInMemoryTaskRepo(); // or createFileTaskRepo('./tasks.json')
+
+const createTask = makeCreateTask({
+  taskRepo,
+  idGenerator: uuidGenerator,
+  clock: systemClock,
+});
+```
 
 ---
 
@@ -161,11 +228,13 @@ In `src/main.js`, everything is composed in one place. You can swap `createInMem
 Requires **Node.js 20+** (uses native ES Modules and `node --test`, zero `npm install` needed).
 
 Run the demo walkthrough:
+
 ```bash
 npm start
 ```
 
 Run the test suite:
+
 ```bash
 npm test
 ```
