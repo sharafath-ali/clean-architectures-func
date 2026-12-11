@@ -1,4 +1,4 @@
-# Clean Architecture in Functional JavaScript (No Classes)
+# Clean Architecture in Functional JavaScript 
 
 A practical, zero-dependency JavaScript guide to **Clean Architecture** implemented strictly with **Functional Programming (FP)** — **no `class`, no `this`, no `new`**.
 
