@@ -249,12 +249,33 @@ const createTask = makeCreateTask({
 
 ## Running the Project
 
-Requires **Node.js 20+** (uses native ES Modules and `node --test`, zero `npm install` needed).
+Requires **Node.js 20+** (uses native ES Modules, Express for the HTTP server, and `node --test`).
 
-Run the demo walkthrough:
+Install dependencies:
+
+```bash
+npm install
+```
+
+Start the Express server (`http://localhost:3000`):
 
 ```bash
 npm start
+```
+
+Example requests:
+
+```bash
+# Create a task
+curl -X POST http://localhost:3000/tasks \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Learn Functional Clean Architecture","priority":"high"}'
+
+# List all tasks (or filter with ?completed=true / ?completed=false)
+curl http://localhost:3000/tasks
+
+# Complete a task
+curl -X PATCH http://localhost:3000/tasks/<id>/complete
 ```
 
 Run the test suite:

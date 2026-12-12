@@ -1,3 +1,4 @@
+import express from 'express';
 import { makeCreateTask } from './application/use-cases/create-task.js';
 import { makeCompleteTask } from './application/use-cases/complete-task.js';
 import { makeListTasks } from './application/use-cases/list-tasks.js';
@@ -30,27 +31,71 @@ const buildApp = () => {
   return makeTaskController({ createTask, completeTask, listTasks });
 };
 
-const runDemo = async () => {
-  const controller = buildApp();
-
-  console.log('1. Creating a valid task...');
-  const created = await controller.create({
-    title: 'Learn Functional Clean Architecture',
-    priority: 'high',
-  });
-  console.log(created);
-
-  console.log('\n2. Attempting to create an invalid task (short title)...');
-  const invalid = await controller.create({ title: 'Hi', priority: 'low' });
-  console.log(invalid);
-
-  console.log('\n3. Completing the first task...');
-  const completed = await controller.complete({ id: created.body.data.id });
-  console.log(completed);
-
-  console.log('\n4. Listing all tasks...');
-  const list = await controller.list();
-  console.log(list);
+/**
+ * HTTP Server (Express - Outermost Layer / Framework Driver):
+ * Express only translates HTTP requests into controller calls and sends back
+ * the controller's { status, body } response. None of domain/, application/,
+ * or adapters/ know Express exists.
+ */
+const parseCompletedQuery = (value) => {
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  return undefined;
 };
 
-runDemo();
+const createServer = (controller) => {
+  const app = express();
+  app.use(express.json());
+
+  app.post('/tasks', async (req, res, next) => {
+    try {
+      const response = await controller.create(req.body);
+      res.status(response.status).json(response.body);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.patch('/tasks/:id/complete', async (req, res, next) => {
+    try {
+      const response = await controller.complete({ id: req.params.id });
+      res.status(response.status).json(response.body);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get('/tasks', async (req, res, next) => {
+    try {
+      const completed = parseCompletedQuery(req.query.completed);
+      const response = await controller.list({ completed });
+      res.status(response.status).json(response.body);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.use((err, _req, res, _next) => {
+    if (err?.type === 'entity.parse.failed') {
+      return res.status(400).json({
+        ok: false,
+        error: { code: 'INVALID_JSON', message: 'Request body must be valid JSON.' },
+      });
+    }
+    console.error(err);
+    return res.status(500).json({
+      ok: false,
+      error: { code: 'INTERNAL_ERROR', message: 'Unexpected server error.' },
+    });
+  });
+
+  return app;
+};
+
+const PORT = Number(process.env.PORT ?? 3000);
+const controller = buildApp();
+const server = createServer(controller);
+
+server.listen(PORT, () => {
+  console.log(`Server listening on http://localhost:${PORT}`);
+});
