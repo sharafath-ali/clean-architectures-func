@@ -247,6 +247,17 @@ const createTask = makeCreateTask({
 
 ---
 
+## Design Patterns Used (Functional Style)
+
+| Pattern | How It Works Without Classes | Where It Lives |
+| :--- | :--- | :--- |
+| **Singleton** | A closure (`createSingleton`) lazily creates, freezes, and caches one instance so every call returns the exact same reference. | `src/infrastructure/utils/config.js` (`createSingleton`, `getAppConfig`) |
+| **Factory** | Functions that build and return entities, use cases, controllers, or repositories without `new`. | `createTask`, `makeCreateTask`, `makeTaskController`, `createInMemoryTaskRepo`, `createFileTaskRepo` |
+| **Strategy** | Interchangeable behaviors passed as functions or stored in a frozen lookup map instead of `if/else` or strategy classes. | `SORT_STRATEGIES` in `src/application/use-cases/list-tasks.js`, `REPO_FACTORIES` in `src/main.js`, plus injected ports (`taskRepo`, `clock`, `idGenerator`) |
+| **Adapter** | Functions that translate one interface/shape into another so inner layers stay decoupled from Express and storage. | `src/adapters/controllers/task-controller.js`, `src/adapters/presenters/task-presenter.js`, `createInMemoryTaskRepo` / `createFileTaskRepo`, and Express routes in `src/main.js` |
+
+---
+
 ## Running the Project
 
 Requires **Node.js 20+** (uses native ES Modules, Express for the HTTP server, and `node --test`).

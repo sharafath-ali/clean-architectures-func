@@ -62,4 +62,25 @@ describe('Application: Use Cases', () => {
     assert.equal(pending.value.length, 1);
     assert.equal(pending.value[0].id, '2');
   });
+
+  it('sorts tasks using the selected strategy (Strategy pattern)', async () => {
+    const taskRepo = createInMemoryTaskRepo([
+      { id: '1', title: 'Write docs', priority: 'low', completed: false, createdAt: '2026-12-11T10:00:00.000Z' },
+      { id: '2', title: 'Build API', priority: 'high', completed: false, createdAt: '2026-12-11T12:00:00.000Z' },
+      { id: '3', title: 'Add tests', priority: 'medium', completed: false, createdAt: '2026-12-11T11:00:00.000Z' },
+    ]);
+    const listTasks = makeListTasks({ taskRepo });
+
+    const byPriority = await listTasks({ sortBy: 'priority' });
+    assert.deepEqual(
+      byPriority.value.map((t) => t.id),
+      ['2', '3', '1']
+    );
+
+    const byTitle = await listTasks({ sortBy: 'title' });
+    assert.deepEqual(
+      byTitle.value.map((t) => t.title),
+      ['Add tests', 'Build API', 'Write docs']
+    );
+  });
 });

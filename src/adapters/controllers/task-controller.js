@@ -19,7 +19,10 @@ export const makeTaskController = ({ createTask, completeTask, listTasks }) => (
   },
 
   list: async (request = {}) => {
-    const result = await listTasks({ completed: request.completed });
+    const result = await listTasks({
+      completed: request.completed,
+      sortBy: request.sortBy,
+    });
     return presentResult(result, {
       successStatus: 200,
       mapValue: (tasks) => tasks.map(toTaskDTO),

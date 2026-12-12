@@ -4,16 +4,27 @@ import { makeCompleteTask } from './application/use-cases/complete-task.js';
 import { makeListTasks } from './application/use-cases/list-tasks.js';
 import { makeTaskController } from './adapters/controllers/task-controller.js';
 import { createInMemoryTaskRepo } from './infrastructure/repositories/in-memory-task-repo.js';
+import { createFileTaskRepo } from './infrastructure/repositories/file-task-repo.js';
+import { getAppConfig } from './infrastructure/utils/config.js';
 import { systemClock } from './infrastructure/utils/clock.js';
 import { uuidGenerator } from './infrastructure/utils/id-generator.js';
+
+/**
+ * Strategy + Factory map for selecting the repository implementation at startup.
+ */
+const REPO_FACTORIES = Object.freeze({
+  memory: () => createInMemoryTaskRepo(),
+  file: (config) => createFileTaskRepo(config.dataFile),
+});
 
 /**
  * Composition Root:
  * Wires concrete infrastructure implementations into use cases and controllers
  * using pure function composition (no classes, no DI container needed).
  */
-const buildApp = () => {
-  const taskRepo = createInMemoryTaskRepo();
+const buildApp = (config) => {
+  const createRepo = REPO_FACTORIES[config.repoType] ?? REPO_FACTORIES.memory;
+  const taskRepo = createRepo(config);
 
   const createTask = makeCreateTask({
     taskRepo,
@@ -68,7 +79,8 @@ const createServer = (controller) => {
   app.get('/tasks', async (req, res, next) => {
     try {
       const completed = parseCompletedQuery(req.query.completed);
-      const response = await controller.list({ completed });
+      const sortBy = typeof req.query.sortBy === 'string' ? req.query.sortBy : undefined;
+      const response = await controller.list({ completed, sortBy });
       res.status(response.status).json(response.body);
     } catch (error) {
       next(error);
@@ -92,10 +104,10 @@ const createServer = (controller) => {
   return app;
 };
 
-const PORT = Number(process.env.PORT ?? 3000);
-const controller = buildApp();
+const config = getAppConfig();
+const controller = buildApp(config);
 const server = createServer(controller);
 
-server.listen(PORT, () => {
-  console.log(`Server listening on http://localhost:${PORT}`);
+server.listen(config.port, () => {
+  console.log(`Server listening on http://localhost:${config.port} (repo: ${config.repoType})`);
 });
